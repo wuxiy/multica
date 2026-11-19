@@ -44,3 +44,17 @@ params:
       流程签名。GitHub App 的 Webhook URL 填
       https://<应用域名>/api/webhooks/github
     optional: true
+  - id: github_app_client_id
+    type: string
+    name: GitHub OAuth Client ID（可选）
+    description: >-
+      v0.11.0 起，新建 GitHub 连接需验证安装者身份：在 GitHub App 设置里
+      开启"Request user authorization (OAuth) during installation"，
+      Callback URL 填 https://<应用域名>/api/github/setup，并把 App 的
+      Client ID / Client Secret 填到这里。已有连接不受影响。
+    optional: true
+  - id: github_app_client_secret
+    type: secret
+    name: GitHub OAuth Client Secret（可选）
+    description: 与上面的 Client ID 配套，来自 GitHub App 设置页。
+    optional: true

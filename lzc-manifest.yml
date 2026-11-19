@@ -93,7 +93,7 @@ services:
       start_period: 10s
 
   backend:
-    image: ghcr.io/multica-ai/multica-backend:v0.8.2
+    image: ghcr.io/multica-ai/multica-backend:v0.11.0
     environment:
       - DATABASE_URL=postgres://multica:multica@postgres:5432/multica?sslmode=disable
       - PORT=8080
@@ -118,6 +118,10 @@ services:
       # MULTICA_PUBLIC_URL above
       - GITHUB_APP_SLUG={{ if .U.github_app_slug }}{{ .U.github_app_slug }}{{ end }}
       - GITHUB_WEBHOOK_SECRET={{ if .U.github_webhook_secret }}{{ .U.github_webhook_secret }}{{ end }}
+      # v0.11.0: new GitHub connections verify the installing user via OAuth;
+      # existing installations keep working without these
+      - GITHUB_APP_CLIENT_ID={{ if .U.github_app_client_id }}{{ .U.github_app_client_id }}{{ end }}
+      - GITHUB_APP_CLIENT_SECRET={{ if .U.github_app_client_secret }}{{ .U.github_app_client_secret }}{{ end }}
       # personal-device default: no anonymous deployment telemetry
       - DO_NOT_TRACK=1
       - RESEND_API_KEY={{ if .U.resend_api_key }}{{ .U.resend_api_key }}{{ end }}
@@ -171,7 +175,7 @@ services:
       start_period: 120s
 
   frontend:
-    image: ghcr.io/multica-ai/multica-web:v0.8.2
+    image: ghcr.io/multica-ai/multica-web:v0.11.0
     environment:
       - HOSTNAME=0.0.0.0
       # server-side target for the Next runtime proxy (/auth/* backend
