@@ -207,8 +207,6 @@ export const issueKeys = {
    *  click time. */
   attachments: (issueId: string) =>
     [...issueKeys.attachmentsAll(), issueId] as const,
-  deliverables: (issueId: string) =>
-    [...issueKeys.attachments(issueId), "deliverables"] as const,
   /** Prefix for reconnects and task events without an issue scope. */
   tasksAll: () => ["issues", "tasks"] as const,
   /** Per-issue task list (issue-detail Execution log section). */
@@ -236,6 +234,7 @@ export type MyIssuesFilter = Pick<
   | "assignee_ids"
   | "assignee_types"
   | "creator_id"
+  | "created_by_user_id"
   | "project_id"
   | "involves_user_id"
 >;
@@ -675,6 +674,32 @@ export function issueTimelineOptions(issueId: string) {
   });
 }
 
+/**
+ * Warm what the issue page holds its first paint and a comment landing on: the
+ * issue, its timeline, its runs and its sub-issues, so opening it renders from
+ * cache instead of waiting on a request chain. All four are keyed by UUID and
+ * fetched in parallel; `identifier` mirrors the issue under the key an
+ * identifier URL resolves through (`useCanonicalIssue`), so that hop is cached
+ * too. prefetchQuery honours each query's staleTime: a warm entry costs nothing.
+ */
+export async function prefetchIssuePage(
+  qc: QueryClient,
+  wsId: string,
+  issueId: string,
+  identifier?: string | null,
+): Promise<void> {
+  await Promise.all([
+    qc.prefetchQuery(issueDetailOptions(wsId, issueId)),
+    qc.prefetchQuery(issueTimelineOptions(issueId)),
+    qc.prefetchQuery(issueTasksOptions(issueId)),
+    qc.prefetchQuery(childIssuesOptions(wsId, issueId)),
+  ]);
+  const issue = qc.getQueryData<Issue>(issueKeys.detail(wsId, issueId));
+  if (identifier && issue) {
+    qc.setQueryData<Issue>(issueKeys.detail(wsId, identifier), (old) => old ?? issue);
+  }
+}
+
 export function issueCommentThreadOptions(issueId: string, commentId: string) {
   return queryOptions({
     queryKey: issueKeys.commentThread(issueId, commentId),
@@ -742,10 +767,3 @@ export function issueAttachmentsOptions(issueId: string) {
   });
 }
 
-/** Complete attachment inventory; independent of the bounded discussion feed. */
-export function issueDeliverablesOptions(issueId: string) {
-  return queryOptions({
-    queryKey: issueKeys.deliverables(issueId),
-    queryFn: () => api.listIssueDeliverables(issueId),
-  });
-}

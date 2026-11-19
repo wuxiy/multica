@@ -42,6 +42,7 @@ const PAGE_KEYWORDS: Record<WorkspacePageKey, string[]> = {
   squads: ["squads", "teams", "小队", "团队"],
   usage: ["usage", "analytics", "stats", "metrics", "统计", "分析", "用量"],
   runtimes: ["runtimes", "environments", "machines", "运行时"],
+  docs: ["docs", "knowledge", "知识库"],
   skills: ["skills", "library", "技能"],
   settings: ["settings", "config", "preferences", "设置", "配置"],
 };
@@ -229,9 +230,11 @@ export function useRootModel(
       agents: people ? objects.agents : [],
       squads: people ? objects.squads : [],
       members: people ? objects.members : [],
+      views: scope === "all" ? objects.views : [],
       autopilots: scope === "all" ? objects.autopilots : [],
       chats: scope === "all" ? objects.chats : [],
       skills: scope === "all" ? objects.skills : [],
+      docs: scope === "all" ? objects.docs : [],
       workspaces: scope === "all" ? objects.workspaces : [],
     };
 
@@ -259,9 +262,11 @@ export function useRootModel(
       visibleObjects.agents.length +
       visibleObjects.squads.length +
       visibleObjects.members.length +
+      visibleObjects.views.length +
       visibleObjects.autopilots.length +
       visibleObjects.chats.length +
       visibleObjects.skills.length +
+      visibleObjects.docs.length +
       visibleObjects.workspaces.length;
     const hasResults =
       objectCount > 0 ||
