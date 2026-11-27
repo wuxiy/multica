@@ -62,6 +62,12 @@ application:
     - location: /ws
       backend: http://backend:8080
       disable_trim_location: true
+    # live collaboration endpoint (v0.13.0): backend proxies onward to the
+    # opt-in collab service when enabled, and answers 503-style itself when
+    # not — the backend stays the correct gateway target either way
+    - location: /collab
+      backend: http://backend:8080
+      disable_trim_location: true
     # daemon/login probe ("multica setup self-host" treats non-200 as unreachable)
     - location: /health
       backend: http://backend:8080
@@ -72,6 +78,7 @@ application:
     - /api
     - /v1
     - /ws
+    - /collab
     - /health
 
 services:
@@ -93,7 +100,7 @@ services:
       start_period: 10s
 
   backend:
-    image: ghcr.io/multica-ai/multica-backend:v0.11.0
+    image: ghcr.io/multica-ai/multica-backend:v0.13.0
     environment:
       - DATABASE_URL=postgres://multica:multica@postgres:5432/multica?sslmode=disable
       - PORT=8080
@@ -111,6 +118,9 @@ services:
       # the gateway forwards from the box's internal networks; trusting those
       # keeps the webhook rate limiter on real client IPs
       - MULTICA_TRUSTED_PROXIES=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      # v0.13.0 split the general rate limiter's proxy trust out of the
+      # webhook one; mirror it so per-client limits survive the box gateway
+      - RATE_LIMIT_TRUSTED_PROXIES=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
       - ALLOW_SIGNUP={{ if .U.allow_signup }}true{{ else }}false{{ end }}
       # GitHub App integration: slug + webhook secret together flip
       # isGitHubConfigured() on; webhook endpoint is POST /api/webhooks/github
@@ -175,7 +185,7 @@ services:
       start_period: 120s
 
   frontend:
-    image: ghcr.io/multica-ai/multica-web:v0.11.0
+    image: ghcr.io/multica-ai/multica-web:v0.13.0
     environment:
       - HOSTNAME=0.0.0.0
       # server-side target for the Next runtime proxy (/auth/* backend
