@@ -68,16 +68,19 @@ application:
     - location: /collab
       backend: http://backend:8080
       disable_trim_location: true
-    # public MCP gateway (v0.14.2+): the `multica` CLI builds `<base>/mcp`
+    # public MCP gateway (upstream MUL-10911, merged after v0.14.3 — inert
+    # until a release ships it): the `multica` CLI builds `<base>/mcp`
     # (server/cmd/multica/cmd_mcp.go). Exact path only — the backend serves
-    # exactly /mcp here.
+    # exactly /mcp here. Today the backend answers its own 404, which confirms
+    # the request reaches it rather than the box login page.
     - location: /mcp
       backend: http://backend:8080
       disable_trim_location: true
     # Workspace-scoped MCP URLs are `<base>/w/<slug>/mcp` (the settings UI
     # copies that form). lzc-ingress has no mid-path wildcard, so this stays
-    # on the catch-all frontend route: the Next runtime proxy already forwards
-    # `/w/:slug/mcp` to REMOTE_API_URL. Only its auth gate is lifted below.
+    # on the catch-all frontend route: the Next runtime proxy forwards
+    # `/w/:slug/mcp` to REMOTE_API_URL (upstream MUL-10911, post-v0.14.3).
+    # Only its auth gate is lifted below.
     # daemon/login probe ("multica setup self-host" treats non-200 as unreachable)
     - location: /health
       backend: http://backend:8080
@@ -93,8 +96,9 @@ application:
     - /health
     - /mcp
     # `/w/<slug>/mcp` is the workspace MCP URL the settings UI copies; it is
-    # forwarded to the backend by the Next runtime proxy, not by the gateway
-    # (no mid-path wildcard). Multica still authenticates the PAT on it.
+    # forwarded to the backend by the Next runtime proxy once a release ships
+    # MUL-10911, not by the gateway (no mid-path wildcard). Multica still
+    # authenticates the PAT on it.
     - /w/
 
 services:
