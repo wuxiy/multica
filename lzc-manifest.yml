@@ -68,18 +68,34 @@ application:
     - location: /collab
       backend: http://backend:8080
       disable_trim_location: true
+    # public MCP gateway (v0.14.2+): the `multica` CLI builds `<base>/mcp`
+    # (server/cmd/multica/cmd_mcp.go). Exact path only — the backend serves
+    # exactly /mcp here.
+    - location: /mcp
+      backend: http://backend:8080
+      disable_trim_location: true
+    # Workspace-scoped MCP URLs are `<base>/w/<slug>/mcp` (the settings UI
+    # copies that form). lzc-ingress has no mid-path wildcard, so this stays
+    # on the catch-all frontend route: the Next runtime proxy already forwards
+    # `/w/:slug/mcp` to REMOTE_API_URL. Only its auth gate is lifted below.
     # daemon/login probe ("multica setup self-host" treats non-200 as unreachable)
     - location: /health
       backend: http://backend:8080
       disable_trim_location: true
   public_path:
-    # reached by the multica CLI / agent daemon and by same-origin browser
-    # XHR/WebSocket; Multica's own auth (cookies / JWT) protects these
+    # reached by the multica CLI / agent daemon / MCP clients and by
+    # same-origin browser XHR/WebSocket; Multica's own auth (cookies / PAT /
+    # JWT) protects these
     - /api
     - /v1
     - /ws
     - /collab
     - /health
+    - /mcp
+    # `/w/<slug>/mcp` is the workspace MCP URL the settings UI copies; it is
+    # forwarded to the backend by the Next runtime proxy, not by the gateway
+    # (no mid-path wildcard). Multica still authenticates the PAT on it.
+    - /w/
 
 services:
   postgres:
@@ -100,7 +116,7 @@ services:
       start_period: 10s
 
   backend:
-    image: ghcr.io/multica-ai/multica-backend:v0.14.1
+    image: ghcr.io/multica-ai/multica-backend:v0.14.3
     environment:
       - DATABASE_URL=postgres://multica:multica@postgres:5432/multica?sslmode=disable
       - PORT=8080
@@ -185,7 +201,7 @@ services:
       start_period: 120s
 
   frontend:
-    image: ghcr.io/multica-ai/multica-web:v0.14.1
+    image: ghcr.io/multica-ai/multica-web:v0.14.3
     environment:
       - HOSTNAME=0.0.0.0
       # server-side target for the Next runtime proxy (/auth/* backend
