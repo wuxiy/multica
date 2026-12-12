@@ -68,12 +68,28 @@ application:
     - location: /collab
       backend: http://backend:8080
       disable_trim_location: true
-    # public MCP gateway (upstream MUL-10911, merged after v0.14.3 — inert
-    # until a release ships it): the `multica` CLI builds `<base>/mcp`
-    # (server/cmd/multica/cmd_mcp.go). Exact path only — the backend serves
-    # exactly /mcp here. Today the backend answers its own 404, which confirms
-    # the request reaches it rather than the box login page.
+    # public MCP gateway (MUL-10911, shipped in v0.15.0): the `multica` CLI
+    # builds `<base>/mcp` (server/cmd/multica/cmd_mcp.go) and MCP clients point
+    # at the same URL. Exact path only — the backend serves exactly /mcp.
     - location: /mcp
+      backend: http://backend:8080
+      disable_trim_location: true
+    # MCP OAuth 2.1 discovery + flow (v0.15.0): clients read the metadata
+    # documents, then register, authorize and exchange tokens. All backend-
+    # served; `/oauth/authorize` redirects into the app's own consent page.
+    - location: /.well-known/oauth-protected-resource
+      backend: http://backend:8080
+      disable_trim_location: true
+    - location: /.well-known/oauth-protected-resource/
+      backend: http://backend:8080
+      disable_trim_location: true
+    - location: /.well-known/oauth-authorization-server
+      backend: http://backend:8080
+      disable_trim_location: true
+    - location: /.well-known/openid-configuration
+      backend: http://backend:8080
+      disable_trim_location: true
+    - location: /oauth/
       backend: http://backend:8080
       disable_trim_location: true
     # Workspace-scoped MCP URLs are `<base>/w/<slug>/mcp` (the settings UI
@@ -96,10 +112,17 @@ application:
     - /health
     - /mcp
     # `/w/<slug>/mcp` is the workspace MCP URL the settings UI copies; it is
-    # forwarded to the backend by the Next runtime proxy once a release ships
-    # MUL-10911, not by the gateway (no mid-path wildcard). Multica still
-    # authenticates the PAT on it.
+    # forwarded to the backend by the Next runtime proxy, not by the gateway
+    # (no mid-path wildcard). Multica still authenticates the PAT on it.
     - /w/
+    # MCP OAuth discovery and flow: MCP clients carry no box session, so these
+    # must answer before any browser login. Multica's own OAuth validation
+    # (PKCE, DCR, consent) protects them.
+    - /.well-known/oauth-protected-resource
+    - /.well-known/oauth-protected-resource/
+    - /.well-known/oauth-authorization-server
+    - /.well-known/openid-configuration
+    - /oauth/
 
 services:
   postgres:
@@ -120,7 +143,7 @@ services:
       start_period: 10s
 
   backend:
-    image: ghcr.io/multica-ai/multica-backend:v0.14.3
+    image: ghcr.io/multica-ai/multica-backend:v0.15.0
     environment:
       - DATABASE_URL=postgres://multica:multica@postgres:5432/multica?sslmode=disable
       - PORT=8080
@@ -205,7 +228,7 @@ services:
       start_period: 120s
 
   frontend:
-    image: ghcr.io/multica-ai/multica-web:v0.14.3
+    image: ghcr.io/multica-ai/multica-web:v0.15.0
     environment:
       - HOSTNAME=0.0.0.0
       # server-side target for the Next runtime proxy (/auth/* backend
