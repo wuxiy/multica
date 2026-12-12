@@ -411,7 +411,7 @@ vi.mock("@multica/core/issues/stores", async () => ({
   ...(await vi.importActual<
     typeof import("@multica/core/issues/stores/issue-sidebar-sections-store")
   >("@multica/core/issues/stores/issue-sidebar-sections-store")),
-  // Real store, in-memory: single-comment body folding & reader modal state.
+  // Real store, in-memory: single-comment body folding state.
   ...(await vi.importActual<
     typeof import("@multica/core/issues/stores/comment-body-fold-store")
   >("@multica/core/issues/stores/comment-body-fold-store")),
@@ -1003,9 +1003,16 @@ describe("IssueDetail (shared)", () => {
       ...root, id: "image-reply", parent_id: root.id, content: "Deep image explanation", attachments: [image],
     }]);
     mockApiObj.listTasksByIssue.mockResolvedValue([]);
+    // A role query over the whole issue page recomputes jsdom styles and
+    // accessible names for every button after each render (~100ms a query
+    // locally), so find the rail button by its label and scope the dialog's.
+    const showInComments = async () => {
+      fireEvent.click(await screen.findByLabelText("View 1 deliverable"));
+      const overview = await screen.findByRole("dialog", { name: /deliverables$/ });
+      fireEvent.click(within(overview).getByRole("button", { name: "Show in comments" }));
+    };
     renderIssueDetail();
-    fireEvent.click(await screen.findByRole("button", { name: "View 1 deliverable" }));
-    fireEvent.click(screen.getByRole("button", { name: "Show in comments" }));
+    await showInComments();
     await waitFor(() => expect(hasHighlightedCommentBackground(
       document.getElementById("comment-image-reply"),
     )).toBe(true));
@@ -1014,10 +1021,11 @@ describe("IssueDetail (shared)", () => {
     expect(document.querySelectorAll('[id^="comment-history-"]').length).toBeLessThanOrEqual(8);
     expect(mockApiObj.listComments).not.toHaveBeenCalled();
     const jumps = scrollIntoViewIndexSpy.mock.calls.length;
-    fireEvent.click(screen.getByRole("button", { name: "View 1 deliverable" }));
-    fireEvent.click(screen.getByRole("button", { name: "Show in comments" }));
+    await showInComments();
     await waitFor(() => expect(scrollIntoViewIndexSpy.mock.calls.length).toBeGreaterThan(jumps));
-  });
+    // Mounting the full page over a 121-entry timeline ran up to 4s on loaded
+    // CI shards, against the default 5s budget; nothing here times that work.
+  }, 15_000);
 
   it("finds text in comments the timeline has not mounted, without mounting the history (MUL-9538)", async () => {
     mockVirtualWindow.enabled = true;
@@ -1610,7 +1618,15 @@ describe("IssueDetail (shared)", () => {
     };
     function renderWithArchive(
       onArchive: () => void = () => {},
-      { item = inboxItem as InboxItem | null, barHidden = false } = {},
+      {
+        item = inboxItem as InboxItem | null,
+        defaultSidebarOpen = false,
+        menuItems,
+      }: {
+        item?: InboxItem | null;
+        defaultSidebarOpen?: boolean;
+        menuItems?: () => React.ReactNode;
+      } = {},
     ) {
       const queryClient = createTestQueryClient();
       return render(
@@ -1618,15 +1634,16 @@ describe("IssueDetail (shared)", () => {
           <QueryClientProvider client={queryClient}>
             <IssueDetail
               issueId="issue-1"
+              defaultSidebarOpen={defaultSidebarOpen}
               inbox={{
                 item: item ?? undefined,
-                barHidden,
-                bar: (issueActions) =>
+                bar: () =>
                   item ? (
-                    <InboxOpenBar issueActions={issueActions}>
+                    <InboxOpenBar>
                       <InboxArchiveButton onClick={onArchive} />
                     </InboxOpenBar>
                   ) : null,
+                menuItems,
               }}
             />
           </QueryClientProvider>
@@ -1666,49 +1683,55 @@ describe("IssueDetail (shared)", () => {
       expect(within(headerActions).getByText(enIssues.status.in_progress)).toBeInTheDocument();
     });
 
-    it("floats the notification's actions above the composer, after the issue's own", async () => {
+    it("places the notification's actions inline in the header after the issue's own, never above the composer", async () => {
       const { container } = renderWithArchive();
 
       const archive = await screen.findByRole("button", { name: enInbox.context_menu.archive });
-      expect(archive.closest("header")).toBeNull();
+      const header = container.querySelector("header")!;
+      expect(archive.closest("header")).toBe(header);
       const bar = archive.closest<HTMLElement>("[data-inbox-bar]")!;
-      expect(bar.closest("[data-composer-dock]")).not.toBeNull();
+      expect(bar.closest("[data-composer-dock]")).toBeNull();
       expect(within(bar).queryByText(enInbox.labels.commented)).toBeNull();
-      expect(within(bar).getByText(enIssues.status.in_progress)).toBeInTheDocument();
-      expect(container.querySelector("header")).not.toHaveTextContent(enInbox.context_menu.archive);
+
+      const headerActions = container.querySelector<HTMLElement>('[data-testid="issue-header-actions"]')!;
+      expect(headerActions.closest("header")).toBe(header);
+      expect(within(headerActions).getByText(enIssues.status.in_progress)).toBeInTheDocument();
+      expect(headerActions.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Mark as done" })).not.toBeInTheDocument();
     });
 
-    it("moves the issue's actions into the header when Settings hides the floating group", async () => {
-      const { container } = renderWithArchive(() => {}, { barHidden: true });
+    it("omits duplicate issue chips from the header while the properties sidebar is open, keeping Inbox actions", async () => {
+      const { container } = renderWithArchive(() => {}, { defaultSidebarOpen: true });
 
       const archive = await screen.findByRole("button", { name: enInbox.context_menu.archive });
-      const bar = archive.closest<HTMLElement>("[data-inbox-bar]")!;
-      expect(within(bar).queryByText(enIssues.status.in_progress)).toBeNull();
-      // The Inbox opens the detail with the properties sidebar closed.
+      expect(archive.closest("header")).not.toBeNull();
+      expect(container.querySelector('[data-testid="issue-header-actions"]')).toBeNull();
+
       fireEvent.click(screen.getByRole("button", { name: enIssues.detail.sidebar_tooltip }));
-      const headerActions = await waitFor(() => {
-        const el = container.querySelector<HTMLElement>('[data-testid="issue-header-actions"]');
-        expect(el).not.toBeNull();
-        return el!;
-      });
-      expect(within(headerActions).getByText(enIssues.status.in_progress)).toBeInTheDocument();
+      await waitFor(() => expect(container.querySelector('[data-testid="issue-header-actions"]')).not.toBeNull());
     });
 
-    it("gives the group its own room above a composer that rides the timeline, clear of the last comment", async () => {
+    it("prepends inbox menu items into the header's single More actions menu", async () => {
+      renderWithArchive(() => {}, {
+        menuItems: () => <div role="menuitem">Mark as unread</div>,
+      });
+
+      const moreButtons = await screen.findAllByRole("button", { name: enCommon.more_actions });
+      expect(moreButtons).toHaveLength(1);
+      fireEvent.click(moreButtons[0]!);
+      expect(await screen.findByRole("menuitem", { name: "Mark as unread" })).toBeInTheDocument();
+    });
+
+    it("keeps normal composer spacing on mobile without reserving room for a floating inbox bar", async () => {
       mockViewport.isMobile = true;
       const { container } = renderWithArchive();
 
       const archive = await screen.findByRole("button", { name: enInbox.context_menu.archive });
-      const anchor = archive.closest("[data-composer-dock]")!.parentElement!;
+      expect(archive.closest("header")).not.toBeNull();
       const composer = container.querySelector("[data-mc='comment-composer']")?.parentElement;
-      // The group sits on the anchor, which keeps the room above it (mt-14)
-      // and stops just short of the composer (mt-3); pinned, it holds off the
-      // viewport bottom.
-      expect(anchor).toHaveClass("sticky", "h-0", "mt-14");
-      expect(anchor.nextElementSibling).toBe(composer);
-      expect(composer).toHaveClass("mt-3");
+      expect(composer).toHaveClass("mt-4");
       expect(composer).not.toHaveClass("sticky");
+      expect(container.querySelector("[data-composer-dock] [data-inbox-bar]")).toBeNull();
     });
 
     it("archives the notification without changing the issue's status", async () => {
@@ -5448,6 +5471,52 @@ describe("IssueDetail (shared)", () => {
 
     await screen.findByDisplayValue("Add JWT auth to the backend");
     expect(container.querySelector('[data-slot="autopilot-description-block"]')).toBeNull();
+  });
+
+  it("renders timeline filter counts and active tab without NumberFlow or layoutId projection", async () => {
+    mockApiObj.listTimeline.mockResolvedValue([
+      ...mockTimeline,
+      {
+        type: "activity",
+        id: "activity-1",
+        actor_type: "member",
+        actor_id: "user-1",
+        action: "status_changed",
+        details: { from: "todo", to: "in_progress" },
+        created_at: "2026-01-16T01:00:00Z",
+      },
+    ]);
+    mockApiObj.listChildIssues.mockResolvedValue({
+      issues: [
+        { ...mockIssue, id: "child-1", identifier: "TES-2", title: "Subtask 1", parent_issue_id: "issue-1", status: "done" },
+        { ...mockIssue, id: "child-2", identifier: "TES-3", title: "Subtask 2", parent_issue_id: "issue-1", status: "todo" },
+      ],
+    });
+    const { container } = renderIssueDetail();
+
+    const filter = await waitFor(() => {
+      const el = container.querySelector<HTMLElement>("[data-timeline-filter]");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+
+    expect(filter.querySelector("number-flow-react")).toBeNull();
+    expect(filter.querySelector('[data-slot="timeline-filter-indicator"]')).toBeNull();
+    const tabs = within(filter).getAllByRole("tab");
+    expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+    expect(tabs[0]!.className).toContain("bg-surface");
+
+    fireEvent.click(tabs[1]!);
+    expect(tabs[1]).toHaveAttribute("aria-selected", "true");
+    expect(tabs[1]!.className).toContain("bg-surface");
+
+    const subIssues = await waitFor(() => {
+      const el = container.querySelector<HTMLElement>(".group\\/sub-issues");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(subIssues.querySelector("number-flow-react")).toBeNull();
+    expect(within(subIssues).getByText("1/2")).toBeInTheDocument();
   });
 
 });
