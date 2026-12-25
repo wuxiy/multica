@@ -52,8 +52,15 @@ vi.mock("@multica/core/paths", () => ({
   WorkspaceSlugProvider: ({ children }: { children: ReactNode }) => (
     <>{children}</>
   ),
-  paths: { workspace: () => ({ inbox: () => "/acme/inbox" }) },
+  paths: { workspace: () => ({ inbox: () => "/acme/inbox", docs: () => "/acme/docs" }) },
   useCurrentWorkspace: () => null,
+  useWorkspaceSlug: () => (state.wsList.some((w) => w.slug === state.currentSlug) ? state.currentSlug : null),
+  useWorkspacePaths: () => {
+    if (!state.wsList.some((w) => w.slug === state.currentSlug)) {
+      throw new Error("useRequiredWorkspaceSlug called outside a workspace-scoped route");
+    }
+    return { inbox: () => "/acme/inbox", docs: () => "/acme/docs" };
+  },
 }));
 
 vi.mock("@multica/core/platform", () => ({
@@ -133,6 +140,9 @@ vi.mock("./update-notification", () => ({
   }),
 }));
 vi.mock("@multica/views/billing", () => ({ WorkspaceTrialNotices: () => null }));
+vi.mock("@multica/views/projects/components/project-chat-activity", () => ({
+  ProjectActivityProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
 
 vi.mock("./tab-bar", () => ({ TabBar: () => null }));
 vi.mock("./window-overlay", () => ({ WindowOverlay: () => null }));
@@ -200,7 +210,12 @@ describe("DesktopShell workspace gating", () => {
     ).toHaveLength(0);
     expect(
       container.querySelector('[data-slot="main-top-bar"]'),
-    ).toHaveStyle({ paddingLeft: "200px" });
+    ).toHaveStyle({ paddingLeft: "152px" });
+    const canvas = container.querySelector('[data-slot="main-canvas"]');
+    expect(canvas).toHaveClass("ml-0", "md:mb-0");
+    expect(canvas?.parentElement?.previousElementSibling).toHaveStyle({
+      width: "48px",
+    });
     expect(
       getByRole("status", { name: /loading workspace/i }),
     ).toBeVisible();

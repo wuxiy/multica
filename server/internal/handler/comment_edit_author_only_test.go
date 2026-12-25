@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/multica-ai/multica/server/internal/testutil"
@@ -21,12 +22,30 @@ func TestUpdateComment_OnlyAuthorCanEdit(t *testing.T) {
 	runtimeID := dbfx.Runtime(t, "author-only edit runtime", testutil.Cols{"owner_id": adminID, "visibility": "public"})
 	agentID := dbfx.Agent(t, "author-only edit recipient", runtimeID, testutil.Cols{"owner_id": adminID})
 	issueID := dbfx.Issue(t, "author-only edit issue")
-	dbfx.Cleanup(t, `DELETE FROM agent_task_queue WHERE issue_id=$1`, issueID)
+	dbfx.Cleanup(t, testutil.DeleteTasksWhere(`issue_id=$1`), issueID)
 	commentID := dbfx.Comment(t, issueID, "Author's original words")
 
-	testutil.Call(t, testHandler.UpdateComment, withURLParam(newRequestAs(adminID, http.MethodPut, "/api/comments/"+commentID, map[string]any{
-		"content": "[@Recipient](mention://agent/" + agentID + ") do this",
-	}), "commentId", commentID)).Want(http.StatusForbidden)
+	memberID := createPermissionTestMember(t, "comment-edit-member-"+testWorkspaceID+"@multica.test")
+	for _, tc := range []struct {
+		userID    string
+		moderator bool
+	}{
+		{adminID, true},
+		{memberID, false},
+	} {
+		var refusal struct{ Code, Error string }
+		testutil.Call(t, testHandler.UpdateComment, withURLParam(newRequestAs(tc.userID, http.MethodPut, "/api/comments/"+commentID, map[string]any{
+			"content": "[@Recipient](mention://agent/" + agentID + ") do this",
+		}), "commentId", commentID)).Want(http.StatusForbidden).JSON(&refusal)
+		if refusal.Code != "comment_author_required" || !strings.Contains(refusal.Error, "author") {
+			t.Errorf("unexpected refusal: %+v", refusal)
+		}
+		for _, hint := range []string{"delete", "Refresh", "update the app"} {
+			if strings.Contains(refusal.Error, hint) != tc.moderator {
+				t.Errorf("moderator=%v: unexpected guidance for %q in %q", tc.moderator, hint, refusal.Error)
+			}
+		}
+	}
 
 	var content string
 	var queued int
